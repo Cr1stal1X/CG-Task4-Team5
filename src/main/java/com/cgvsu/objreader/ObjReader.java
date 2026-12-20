@@ -22,7 +22,9 @@ public class ObjReader {
 		int lineInd = 0;
 		Scanner scanner = new Scanner(fileContent);
 		while (scanner.hasNextLine()) {
-			final String line = scanner.nextLine();
+			++lineInd;
+			final String line = scanner.nextLine().split("#", 2)[0].strip();
+			if (line.isEmpty()) continue;
 			ArrayList<String> wordsInLine = new ArrayList<String>(Arrays.asList(line.split("\\s+")));
 			if (wordsInLine.isEmpty()) {
 				continue;
@@ -31,7 +33,6 @@ public class ObjReader {
 			final String token = wordsInLine.get(0);
 			wordsInLine.remove(0);
 
-			++lineInd;
 			switch (token) {
 				// Для структур типа вершин методы написаны так, чтобы ничего не знать о внешней среде.
 				// Они принимают только то, что им нужно для работы, а возвращают только то, что могут создать.
@@ -46,16 +47,40 @@ public class ObjReader {
 				case OBJ_VERTEX_TOKEN -> result.vertices.add(parseVertex(wordsInLine, lineInd));
 				case OBJ_TEXTURE_TOKEN -> result.textureVertices.add(parseTextureVertex(wordsInLine, lineInd));
 				case OBJ_NORMAL_TOKEN -> result.normals.add(parseNormal(wordsInLine, lineInd));
-				case OBJ_FACE_TOKEN -> result.polygons.add(parseFace(wordsInLine, lineInd));
+				case OBJ_FACE_TOKEN -> {
+					Polygon face = parseFace(wordsInLine, lineInd);
+					checkIndices(face.getVertexIndices(), result.vertices.size(), lineInd);
+					checkIndices(face.getTextureVertexIndices(), result.textureVertices.size(), lineInd);
+					checkIndices(face.getNormalIndices(), result.normals.size(), lineInd);
+					result.polygons.add(face);
+				}
 				default -> {}
 			}
 		}
 
+		if (result.vertices.isEmpty()) {
+			throw new ObjReaderException("В файле нет вершин.", Math.max(1, lineInd));
+		}
 		return result;
+	}
+
+	private static void checkIndices(ArrayList<Integer> indices, int count, int line) {
+		for (int i = 0; i < indices.size(); i++) {
+			// parseFaceWord уже вычел единицу. Отрицательные индексы считаются от конца списка.
+			int index = indices.get(i);
+			if (index < -1) index += count + 1;
+			if (index < 0 || index >= count) {
+				throw new ObjReaderException("Индекс за пределами списка.", line);
+			}
+			indices.set(i, index);
+		}
 	}
 
 	// Всем методам кроме основного я поставил модификатор доступа protected, чтобы обращаться к ним в тестах
 	protected static Vector3f parseVertex(final ArrayList<String> wordsInLineWithoutToken, int lineInd) {
+		if (wordsInLineWithoutToken.size() > 3) {
+			throw new ObjReaderException("Too many vertex arguments.", lineInd);
+		}
 		try {
 			return new Vector3f(
 					Float.parseFloat(wordsInLineWithoutToken.get(0)),
@@ -108,10 +133,16 @@ public class ObjReader {
 			parseFaceWord(s, onePolygonVertexIndices, onePolygonTextureVertexIndices, onePolygonNormalIndices, lineInd);
 		}
 
+		int size = onePolygonVertexIndices.size();
+		if (size < 3) throw new ObjReaderException("У грани должно быть хотя бы три вершины.", lineInd);
+		if ((!onePolygonTextureVertexIndices.isEmpty() && onePolygonTextureVertexIndices.size() != size)
+				|| (!onePolygonNormalIndices.isEmpty() && onePolygonNormalIndices.size() != size)) {
+			throw new ObjReaderException("Неполные данные грани.", lineInd);
+		}
 		Polygon result = new Polygon();
 		result.setVertexIndices(onePolygonVertexIndices);
-		result.setTextureVertexIndices(onePolygonTextureVertexIndices);
-		result.setNormalIndices(onePolygonNormalIndices);
+		if (!onePolygonTextureVertexIndices.isEmpty()) result.setTextureVertexIndices(onePolygonTextureVertexIndices);
+		if (!onePolygonNormalIndices.isEmpty()) result.setNormalIndices(onePolygonNormalIndices);
 		return result;
 	}
 
@@ -125,7 +156,7 @@ public class ObjReader {
 			ArrayList<Integer> onePolygonNormalIndices,
 			int lineInd) {
 		try {
-			String[] wordIndices = wordInLine.split("/");
+			String[] wordIndices = wordInLine.split("/", -1);
 			switch (wordIndices.length) {
 				case 1 -> {
 					onePolygonVertexIndices.add(Integer.parseInt(wordIndices[0]) - 1);

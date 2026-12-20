@@ -2,6 +2,8 @@ package com.cgvsu;
 
 import com.cgvsu.render_engine.RenderEngine;
 import javafx.fxml.FXML;
+import javafx.scene.control.Alert;
+import com.cgvsu.objreader.ObjReaderException;
 import javafx.animation.Animation;
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
@@ -80,9 +82,13 @@ public class GuiController {
         try {
             String fileContent = Files.readString(fileName);
             mesh = ObjReader.read(fileContent);
-            // todo: обработка ошибок
-        } catch (IOException exception) {
-
+        } catch (IOException | ObjReaderException exception) {
+            Alert alert = new Alert(Alert.AlertType.ERROR);
+            alert.initOwner(canvas.getScene().getWindow());
+            alert.setTitle("Ошибка загрузки");
+            alert.setHeaderText("Не удалось открыть " + file.getName());
+            alert.setContentText(exception.getMessage());
+            alert.showAndWait();
         }
     }
 
